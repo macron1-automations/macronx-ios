@@ -15,7 +15,6 @@ struct LaunchLoaderView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 112, height: 112)
-                .clipShape(.rect(cornerRadius: 24))
                 .accessibilityHidden(true)
 
             VStack(spacing: 12) {
