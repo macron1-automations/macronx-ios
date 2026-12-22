@@ -33,7 +33,7 @@ struct InboxDetailView: View {
                         if let detail {
                             bodySection(for: detail)
                         } else {
-                            ProgressView("Loading brief…")
+                            ProgressView("Loading item…")
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 36)
                         }
@@ -67,7 +67,7 @@ struct InboxDetailView: View {
                 ContentUnavailableView(
                     "Select an Inbox Item",
                     systemImage: "sidebar.left",
-                    description: Text("Choose an intelligence brief from the list to inspect its Markdown report and attachments.")
+                    description: Text("Choose an item from the list to view its contents and attachments.")
                 )
             }
         }
@@ -150,7 +150,7 @@ struct InboxDetailView: View {
                         Button {
                             Task { await store.loadDetail(id: summary.id) }
                         } label: {
-                            Label("Refresh Brief", systemImage: "arrow.clockwise")
+                            Label("Refresh Item", systemImage: "arrow.clockwise")
                         }
                     } label: {
                         Label("More", systemImage: "ellipsis.circle")
