@@ -232,4 +232,167 @@ struct MarkdownBlockParserTests {
             Issue.record("Expected code block")
         }
     }
+
+    @Test func parsesDividersAndRespectsCodeFences() {
+        let md = """
+        ---
+        ***
+        ___
+        - - -
+        --
+        ```md
+        ---
+        ```
+        """
+        let blocks = MarkdownBlockParser.parse(md)
+        #expect(blocks.count == 6)
+
+        for index in 0..<4 {
+            if case .divider = blocks[index] {
+                // expected
+            } else {
+                Issue.record("Expected divider at index \(index), got \(blocks[index])")
+            }
+        }
+
+        if case .text(_, let text) = blocks[4] {
+            #expect(text == "--")
+        } else {
+            Issue.record("Expected '--' to remain text")
+        }
+
+        if case .codeBlock(_, let lang, let code) = blocks[5] {
+            #expect(lang == "md")
+            #expect(code == "---")
+        } else {
+            Issue.record("Expected code block containing literal divider")
+        }
+    }
+
+    @Test func parsesUnorderedAndOrderedListItems() {
+        let md = """
+        - First bullet
+          * Nested star
+            + Deep plus
+        1. First step
+        2) Second step
+          10. Indented step
+        *italic* and **bold**
+        3.14 is a number
+        - - -
+        """
+        let blocks = MarkdownBlockParser.parse(md)
+        #expect(blocks.count == 9)
+
+        let expectedItems: [(Int, MarkdownListMarker, String)] = [
+            (0, .bullet, "First bullet"),
+            (1, .bullet, "Nested star"),
+            (2, .bullet, "Deep plus"),
+            (0, .ordered(1), "First step"),
+            (0, .ordered(2), "Second step"),
+            (1, .ordered(10), "Indented step")
+        ]
+
+        for (index, expected) in expectedItems.enumerated() {
+            if case .listItem(_, let indent, let marker, let text) = blocks[index] {
+                #expect(indent == expected.0)
+                #expect(marker == expected.1)
+                #expect(text == expected.2)
+            } else {
+                Issue.record("Expected list item at index \(index), got \(blocks[index])")
+            }
+        }
+
+        if case .text(_, let text) = blocks[6] {
+            #expect(text == "*italic* and **bold**")
+        } else {
+            Issue.record("Expected emphasis line to remain text")
+        }
+
+        if case .text(_, let text) = blocks[7] {
+            #expect(text == "3.14 is a number")
+        } else {
+            Issue.record("Expected decimal line to remain text")
+        }
+
+        if case .divider = blocks[8] {
+            // expected
+        } else {
+            Issue.record("Expected '- - -' to parse as divider")
+        }
+    }
+
+    @Test func parsesTablesWithAlignmentsAndEscapes() {
+        let md = """
+        | Item | Status | Count |
+        | :--- | :---: | ---: |
+        | Alpha \\| Beta | `ok | ready` | 3 |
+        | Gamma | Pending |
+        | Delta | Done | 7 | extra |
+        """
+        let blocks = MarkdownBlockParser.parse(md)
+        #expect(blocks.count == 1)
+
+        if case .table(_, let headers, let alignments, let rows) = blocks[0] {
+            #expect(headers == ["Item", "Status", "Count"])
+            #expect(alignments == [.leading, .center, .trailing])
+            #expect(rows == [
+                ["Alpha | Beta", "`ok | ready`", "3"],
+                ["Gamma", "Pending", ""],
+                ["Delta", "Done", "7"]
+            ])
+        } else {
+            Issue.record("Expected table block, got \(blocks)")
+        }
+    }
+
+    @Test func parsesTablesWithoutOuterPipesAndRejectsPlainDividerSequence() {
+        let md = """
+        Name | Value
+        --- | ---
+        Host | localhost
+
+        Heading line
+        ---
+        ```
+        A | B
+        --- | ---
+        1 | 2
+        ```
+        """
+        let blocks = MarkdownBlockParser.parse(md)
+        #expect(blocks.count == 5)
+
+        if case .table(_, let headers, let alignments, let rows) = blocks[0] {
+            #expect(headers == ["Name", "Value"])
+            #expect(alignments == [.leading, .leading])
+            #expect(rows == [["Host", "localhost"]])
+        } else {
+            Issue.record("Expected table without outer pipes")
+        }
+
+        if case .spacer = blocks[1] {
+            // expected
+        } else {
+            Issue.record("Expected spacer")
+        }
+
+        if case .text(_, let text) = blocks[2] {
+            #expect(text == "Heading line")
+        } else {
+            Issue.record("Expected plain text before divider")
+        }
+
+        if case .divider = blocks[3] {
+            // expected
+        } else {
+            Issue.record("Expected divider after plain text")
+        }
+
+        if case .codeBlock = blocks[4] {
+            // expected
+        } else {
+            Issue.record("Expected fenced table to stay a code block")
+        }
+    }
 }
