@@ -295,6 +295,35 @@ struct ReadOnlyMarkdownView: View {
                     }
                     .padding(.vertical, 2)
 
+                case .listItem(_, let indentLevel, let marker, let text):
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(listMarkerText(for: marker, indentLevel: indentLevel))
+                            .font(listMarkerFont(for: marker))
+                            .foregroundStyle(.secondary)
+                            .frame(
+                                minWidth: listMarkerMinWidth(for: marker),
+                                alignment: listMarkerAlignment(for: marker)
+                            )
+
+                        inlineMarkdownText(text)
+                            .font(.body)
+                            .textSelection(.enabled)
+                    }
+                    .padding(.leading, CGFloat(min(indentLevel, 6)) * 16)
+                    .padding(.vertical, 1)
+
+                case .divider:
+                    Divider()
+                        .padding(.vertical, 6)
+
+                case .table(_, let headers, let alignments, let rows):
+                    MarkdownTableView(
+                        headers: headers,
+                        alignments: alignments,
+                        rows: rows
+                    )
+                    .padding(.vertical, 4)
+
                 case .text(_, let text):
                     inlineMarkdownText(text)
                         .font(.body)
@@ -316,7 +345,51 @@ struct ReadOnlyMarkdownView: View {
         }
     }
 
+    private func listMarkerText(for marker: MarkdownListMarker, indentLevel: Int) -> String {
+        switch marker {
+        case .bullet:
+            switch indentLevel {
+            case 0: return "•"
+            case 1: return "◦"
+            default: return "▪"
+            }
+        case .ordered(let number):
+            return "\(number)."
+        }
+    }
+
+    private func listMarkerFont(for marker: MarkdownListMarker) -> Font {
+        switch marker {
+        case .bullet:
+            return .body
+        case .ordered:
+            return .body.monospacedDigit()
+        }
+    }
+
+    private func listMarkerMinWidth(for marker: MarkdownListMarker) -> CGFloat {
+        switch marker {
+        case .bullet:
+            return 12
+        case .ordered:
+            return 22
+        }
+    }
+
+    private func listMarkerAlignment(for marker: MarkdownListMarker) -> Alignment {
+        switch marker {
+        case .bullet:
+            return .center
+        case .ordered:
+            return .trailing
+        }
+    }
+
     private func inlineMarkdownText(_ raw: String) -> Text {
+        Self.makeInlineMarkdownText(raw)
+    }
+
+    fileprivate static func makeInlineMarkdownText(_ raw: String) -> Text {
         if let attributed = try? AttributedString(
             markdown: raw,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
@@ -324,5 +397,138 @@ struct ReadOnlyMarkdownView: View {
             return Text(attributed)
         }
         return Text(raw)
+    }
+}
+
+private struct MarkdownTableView: View {
+    let headers: [String]
+    let alignments: [MarkdownTableAlignment]
+    let rows: [[String]]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: true) {
+            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(headers.enumerated()), id: \.offset) { colIndex, header in
+                        let colAlignment = alignment(at: colIndex)
+                        cellView(
+                            text: header,
+                            alignment: colAlignment,
+                            isHeader: true,
+                            background: Color(.secondarySystemBackground)
+                        )
+                        .gridColumnAlignment(horizontalAlignment(for: colAlignment))
+                    }
+                }
+
+                if !rows.isEmpty {
+                    Divider()
+                        .gridCellUnsizedAxes(.horizontal)
+                }
+
+                ForEach(Array(rows.enumerated()), id: \.offset) { rowIndex, row in
+                    let rowBackground = rowIndex.isMultiple(of: 2)
+                        ? Color.clear
+                        : Color(.secondarySystemBackground).opacity(0.45)
+
+                    GridRow {
+                        ForEach(Array(headers.indices), id: \.self) { colIndex in
+                            let value = colIndex < row.count ? row[colIndex] : ""
+                            cellView(
+                                text: value,
+                                alignment: alignment(at: colIndex),
+                                isHeader: false,
+                                background: rowBackground
+                            )
+                        }
+                    }
+
+                    if rowIndex < rows.count - 1 {
+                        Divider()
+                            .gridCellUnsizedAxes(.horizontal)
+                    }
+                }
+            }
+            .background(Color(.systemBackground))
+            .clipShape(.rect(cornerRadius: 10))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.secondary.opacity(0.25), lineWidth: 1)
+            }
+        }
+    }
+
+    private func cellView(
+        text: String,
+        alignment: MarkdownTableAlignment,
+        isHeader: Bool,
+        background: Color
+    ) -> some View {
+        MaxWidthCellLayout(maxWidth: 280) {
+            ReadOnlyMarkdownView.makeInlineMarkdownText(text)
+                .font(isHeader ? .subheadline.weight(.semibold) : .subheadline)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(textAlignment(for: alignment))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minWidth: 72, maxWidth: .infinity, maxHeight: .infinity, alignment: frameAlignment(for: alignment))
+        .background(background)
+        .textSelection(.enabled)
+    }
+
+    private func alignment(at index: Int) -> MarkdownTableAlignment {
+        index < alignments.count ? alignments[index] : .leading
+    }
+
+    private func horizontalAlignment(for alignment: MarkdownTableAlignment) -> HorizontalAlignment {
+        switch alignment {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+
+    private func frameAlignment(for alignment: MarkdownTableAlignment) -> Alignment {
+        switch alignment {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+
+    private func textAlignment(for alignment: MarkdownTableAlignment) -> TextAlignment {
+        switch alignment {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+}
+
+/// Clamps the width proposed to table cell text inside a horizontal `ScrollView`,
+/// allowing short cells to hug their content while long cells wrap instead of truncating.
+private struct MaxWidthCellLayout: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let clampedWidth: CGFloat
+        if let proposed = proposal.width, proposed.isFinite {
+            clampedWidth = min(proposed, maxWidth)
+        } else {
+            clampedWidth = maxWidth
+        }
+        return subview.sizeThatFits(ProposedViewSize(width: clampedWidth, height: proposal.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let subview = subviews.first else { return }
+        let clampedWidth = min(bounds.width, maxWidth)
+        subview.place(
+            at: bounds.origin,
+            anchor: .topLeading,
+            proposal: ProposedViewSize(width: clampedWidth, height: bounds.height)
+        )
     }
 }
